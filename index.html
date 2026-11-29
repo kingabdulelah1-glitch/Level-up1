@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LEVEL UP – إدارة الركن</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0B1220;--card:#151F30;--blue:#2997FF;--mut:#9fb0c8;--line:#24324a;--ok:#5fe3a1;--bad:#ff7a8a;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:#fff;font:400 1rem/1.6 Cairo,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#0B1220f0;z-index:3}
+.logo{font-weight:800;letter-spacing:.04em;margin-inline-end:auto}.logo b{color:var(--blue);text-shadow:0 0 12px #2997ff88}
+.role{font-size:.8rem;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:2px 10px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 16px}
+nav button{white-space:nowrap}
+main{max-width:980px;margin:auto;padding:8px 16px 40px}
+button,select,input{font:inherit;color:#fff}
+.btn{background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+.btn.on,.btn.fill{background:var(--blue);border-color:var(--blue);color:#06101e;font-weight:600}
+.btn.sm{padding:3px 10px;font-size:.85rem}.btn:disabled{opacity:.5}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:12px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.k{color:var(--mut);font-size:.85rem}.v{font-size:1.5rem;font-weight:800}
+.pos{color:var(--ok)}.neg{color:var(--bad)}
+h2{font-size:1.2rem;margin:18px 0 8px}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px;min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.row>input{flex:1 1 120px}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:start}th{color:var(--mut);font-weight:600}
+.tw{overflow-x:auto}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px;margin-top:8px}
+.bars div{flex:1;text-align:center;font-size:.75rem;color:var(--mut)}
+.bars i{display:block;background:var(--blue);border-radius:6px 6px 0 0;min-height:2px;box-shadow:0 0 10px #2997ff66}
+.meter{height:8px;background:var(--bg);border-radius:9px;overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;background:var(--blue)}
+.prod{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.prod button{text-align:start;min-height:76px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer}
+.prod button:active{border-color:var(--blue)}
+.empty{color:var(--mut);border:1px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin:12px 0}
+#toast{position:fixed;bottom:18px;inset-inline:16px;max-width:420px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header><span class="logo">LEVEL<b> UP</b></span><span class="role" id="role"></span></header>
+<nav id="nav"></nav>
+<main id="app"><div class="empty">جاري التحميل…</div></main>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const sar=n=>(Math.round(n*100)/100).toLocaleString("ar-SA")+" ر.س";
+const S={products:[],sales:[],expenses:[],budget:[]};
+let db=null,me="",admin=false,tab="pos",cart={},method="cash",busy=false,names={};
+const TABS=[["dash","لوحة التحكم",1],["pos","نقطة البيع"],["sales","المبيعات"],["exp","المصروفات"],["bud","الميزانية",1],["prod","المنتجات",1]];
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",2600)}
+async function save(fn){if(busy)return;busy=true;try{await fn()}catch(e){toast("تعذر الحفظ: "+(e&&e.message||"صلاحية غير كافية"))}finally{busy=false}}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+async function boot(){
+  const timer=setTimeout(()=>{$("#app").innerHTML='<div class="empty">تعذر الاتصال بقاعدة البيانات. افتح الصفحة من حسابك في Claude.</div>'},10000);
+  const user=await claude.use("user");db=await claude.use("db");
+  if(!db||!user){return}
+  clearTimeout(timer);
+  admin=(await user.canEdit())||(await user.isOwner());me=await user.id();
+  $("#role").textContent=admin?"المالك / المدير":"موظف";
+  for(const k of Object.keys(S))db.collection(k).onSnapshot(q=>{S[k]=q.docs.map(d=>({id:d.id,...d.data()}));render()},()=>toast("تعذر تحميل "+k));
+  render();
+}
+function render(){
+  if(!admin&&TABS.find(t=>t[0]===tab)[2])tab="pos";
+  $("#nav").innerHTML=TABS.filter(t=>admin||!t[2]).map(t=>`<button class="btn ${t[0]===tab?"on":""}" data-t="${t[0]}">${t[1]}</button>`).join("");
+  $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+  const act=document.activeElement&&document.activeElement.id;
+  $("#app").innerHTML=({dash,pos,sales,exp,bud,prod})[tab]();
+  bind();if(act&&$("#"+act))$("#"+act).focus();
+}
+const done=()=>S.sales.filter(s=>s.status==="completed");
+const okExp=()=>S.expenses.filter(e=>e.status==="approved");
+const sum=(a,f)=>a.reduce((x,y)=>x+(+f(y)||0),0);
+const day=t=>new Date(t).toDateString();
+
+function dash(){
+  const rev=sum(done(),s=>s.total),ex=sum(okExp(),e=>e.amount),cash=sum(done().filter(s=>s.method==="cash"),s=>s.total)-ex;
+  const today=done().filter(s=>day(s.at)===day(Date.now())),pend=S.expenses.filter(e=>e.status==="pending").length;
+  const best={};done().forEach(s=>(s.items||[]).forEach(i=>best[i.name]=(best[i.name]||0)+i.qty));
+  const top=Object.entries(best).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const days=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-(6-i)*864e5);return{l:d.toLocaleDateString("ar-SA",{weekday:"short"}),v:sum(done().filter(s=>day(s.at)===d.toDateString()),s=>s.total)}});
+  const mx=Math.max(1,...days.map(d=>d.v));
+  return `<div class="grid">
+  <div class="card"><div class="k">إجمالي الإيرادات</div><div class="v">${sar(rev)}</div></div>
+  <div class="card"><div class="k">إجمالي المصروفات</div><div class="v">${sar(ex)}</div></div>
+  <div class="card"><div class="k">صافي الربح</div><div class="v ${rev-ex>=0?"pos":"neg"}">${sar(rev-ex)}</div></div>
+  <div class="card"><div class="k">رصيد الصندوق (نقدي)</div><div class="v">${sar(cash)}</div></div>
+  <div class="card"><div class="k">عمليات اليوم</div><div class="v">${today.length}</div></div>
+  <div class="card"><div class="k">متوسط العملية</div><div class="v">${sar(done().length?rev/done().length:0)}</div></div>
+  <div class="card"><div class="k">مصروفات بانتظار الاعتماد</div><div class="v">${pend}</div></div></div>
+  <div class="card"><b>مبيعات آخر 7 أيام</b><div class="bars">${days.map(d=>`<div><i style="height:${d.v/mx*90}px"></i>${esc(d.l)}</div>`).join("")}</div></div>
+  <h2>الأكثر مبيعاً</h2>${top.length?`<div class="card tw"><table>${top.map(t=>`<tr><td>${esc(t[0])}</td><td>${t[1]} قطعة</td></tr>`).join("")}</table></div>`:'<div class="empty">لا توجد مبيعات بعد. سجّل أول عملية من نقطة البيع.</div>'}`;
+}
+function pos(){
+  const ps=S.products.filter(p=>p.active!==false).sort((a,b)=>(a.order||0)-(b.order||0));
+  if(!ps.length)return `<div class="empty">لا توجد منتجات بعد.${admin?" أضفها من تبويب المنتجات.":" اطلب من المدير إضافتها."}</div>`;
+  const lines=Object.entries(cart).filter(e=>e[1]>0),total=sum(lines,l=>l[1]*(ps.find(p=>p.id===l[0])||{}).price);
+  return `<h2>اختر المنتجات</h2><div class="prod">${ps.map(p=>`<button data-add="${esc(p.id)}"><b>${esc(p.name)}</b><br><span class="pos">${sar(p.price)}</span>${cart[p.id]?` <span class="k">× ${cart[p.id]}</span>`:""}</button>`).join("")}</div>
+  <div class="card" style="margin-top:14px">${lines.length?lines.map(l=>{const p=ps.find(x=>x.id===l[0]);return p?`<div class="row"><span style="flex:1">${esc(p.name)}</span><button class="btn sm" data-dec="${esc(p.id)}">−</button><b>${l[1]}</b><button class="btn sm" data-add="${esc(p.id)}">+</button></div>`:""}).join(""):'<span class="k">السلة فارغة</span>'}
+  <div class="row"><b style="flex:1">الإجمالي</b><span class="v">${sar(total)}</span></div>
+  <div class="row"><select id="method"><option value="cash" ${method==="cash"?"selected":""}>نقدي</option><option value="card" ${method==="card"?"selected":""}>إلكتروني</option></select>
+  <button class="btn fill" id="sell" ${lines.length?"":"disabled"} style="flex:1">تسجيل البيع</button></div></div>`;
+}
+function sales(){
+  const list=[...S.sales].sort((a,b)=>b.at-a.at).slice(0,60);
+  if(!list.length)return '<div class="empty">لا توجد عمليات بيع مسجلة.</div>';
+  return `<h2>سجل المبيعات</h2><div class="card tw"><table><tr><th>الوقت</th><th>الأصناف</th><th>الدفع</th><th>الإجمالي</th><th></th></tr>${list.map(s=>`<tr style="${s.status==="cancelled"?"opacity:.5":""}"><td>${new Date(s.at).toLocaleString("ar-SA",{dateStyle:"short",timeStyle:"short"})}</td><td>${(s.items||[]).map(i=>esc(i.name)+"×"+i.qty).join("، ")}</td><td>${s.method==="cash"?"نقدي":"إلكتروني"}</td><td>${sar(s.total)}</td><td>${s.status==="cancelled"?"ملغاة":admin?`<button class="btn sm" data-cancel="${esc(s.id)}">إلغاء</button>`:""}</td></tr>`).join("")}</table></div>`;
+}
+function exp(){
+  const list=[...S.expenses].sort((a,b)=>b.at-a.at);
+  const st={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض"};
+  return `<h2>تسجيل مصروف</h2><div class="row"><input id="eDesc" placeholder="الوصف"><input id="eCat" placeholder="الفئة (مثال: جوائز)"><input id="eAmt" type="number" min="0" step="0.5" placeholder="المبلغ"><button class="btn fill" id="addExp">إرسال للاعتماد</button></div>
+  ${list.length?`<div class="card tw"><table><tr><th>الوصف</th><th>الفئة</th><th>المبلغ</th><th>الحالة</th><th></th></tr>${list.map(e=>`<tr><td>${esc(e.desc)}</td><td>${esc(e.cat)}</td><td>${sar(e.amount)}</td><td>${st[e.status]}</td><td>${admin&&e.status==="pending"?`<button class="btn sm" data-ok="${esc(e.id)}">اعتماد</button> <button class="btn sm" data-no="${esc(e.id)}">رفض</button>`:""}</td></tr>`).join("")}</table></div>`:'<div class="empty">لا توجد مصروفات.</div>'}`;
+}
+function bud(){
+  const total=sum(S.budget,b=>b.amount),spent=sum(okExp(),e=>e.amount);
+  return `<div class="grid"><div class="card"><div class="k">الميزانية الأصلية</div><div class="v">${sar(total)}</div></div><div class="card"><div class="k">المصروف</div><div class="v">${sar(spent)}</div></div><div class="card"><div class="k">المتبقي</div><div class="v ${total-spent>=0?"pos":"neg"}">${sar(total-spent)}</div></div></div>
+  ${S.budget.length?S.budget.map(b=>{const sp=sum(okExp().filter(e=>e.cat===b.name),e=>e.amount),pc=b.amount?Math.min(100,sp/b.amount*100):0;return `<div class="card" style="margin-bottom:10px"><div class="row"><b style="flex:1">${esc(b.name)}</b><span class="k">${sar(sp)} من</span><input type="number" min="0" value="${b.amount}" data-bud="${esc(b.id)}" style="width:90px"></div><div class="meter"><i style="width:${pc}%"></i></div><span class="k">${Math.round(pc)}% مستخدم</span></div>`}).join(""):'<div class="empty">لا توجد بنود ميزانية.</div>'}
+  <div class="row"><input id="bName" placeholder="اسم البند"><input id="bAmt" type="number" min="0" placeholder="المبلغ"><button class="btn fill" id="addBud">إضافة بند</button></div>
+  <p class="k">يُحتسب المصروف على البند عندما تطابق فئة المصروف اسم البند.</p>`;
+}
+function prod(){
+  return `<h2>المنتجات والأسعار</h2><div class="row"><input id="pName" placeholder="اسم المنتج"><input id="pPrice" type="number" min="0" step="0.5" placeholder="السعر"><button class="btn fill" id="addProd">إضافة</button></div>
+  ${S.products.length?`<div class="card tw"><table>${S.products.sort((a,b)=>(a.order||0)-(b.order||0)).map(p=>`<tr><td><input value="${esc(p.name)}" data-pn="${esc(p.id)}"></td><td><input type="number" min="0" step="0.5" value="${p.price}" data-pp="${esc(p.id)}" style="width:90px"></td><td><button class="btn sm" data-tog="${esc(p.id)}">${p.active===false?"تفعيل":"إيقاف"}</button></td></tr>`).join("")}</table></div>`:'<div class="empty">لا توجد منتجات.</div>'}`;
+}
+function bind(){
+  const q=s=>document.querySelectorAll(s),pid=el=>el.dataset;
+  q("[data-add]").forEach(b=>b.onclick=()=>{cart[b.dataset.add]=(cart[b.dataset.add]||0)+1;render()});
+  q("[data-dec]").forEach(b=>b.onclick=()=>{const k=b.dataset.dec;cart[k]=Math.max(0,(cart[k]||0)-1);render()});
+  const m=$("#method");if(m)m.onchange=()=>method=m.value;
+  const sell=$("#sell");if(sell)sell.onclick=()=>save(async()=>{
+    const items=Object.entries(cart).filter(e=>e[1]>0).map(([id,qty])=>{const p=S.products.find(x=>x.id===id);return{pid:id,name:p.name,price:+p.price,qty}});
+    if(!items.length)return;
+    await db.collection("sales").doc(uid()).set({items,total:sum(items,i=>i.price*i.qty),method,by:me,at:Date.now(),status:"completed"});
+    cart={};toast("تم تسجيل البيع");render()});
+  q("[data-cancel]").forEach(b=>b.onclick=()=>save(()=>db.collection("sales").doc(b.dataset.cancel).update({status:"cancelled"})));
+  const ae=$("#addExp");if(ae)ae.onclick=()=>save(async()=>{
+    const amount=+$("#eAmt").value,desc=$("#eDesc").value.trim(),cat=$("#eCat").value.trim();
+    if(!(amount>0)||!desc||!cat)return toast("أدخل الوصف والفئة ومبلغاً أكبر من صفر");
+    await db.collection("expenses").doc(uid()).set({desc,cat,amount,by:me,at:Date.now(),status:"pending"});toast("أُرسل المصروف للاعتماد")});
+  q("[data-ok]").forEach(b=>b.onclick=()=>save(()=>db.collection("expenses").doc(b.dataset.ok).update({status:"approved"})));
+  q("[data-no]").forEach(b=>b.onclick=()=>save(()=>db.collection("expenses").doc(b.dataset.no).update({status:"rejected"})));
+  q("[data-bud]").forEach(i=>i.onchange=()=>save(()=>db.collection("budget").doc(i.dataset.bud).update({amount:Math.max(0,+i.value||0)})));
+  const ab=$("#addBud");if(ab)ab.onclick=()=>save(async()=>{const name=$("#bName").value.trim(),amount=+$("#bAmt").value;if(!name||!(amount>=0))return toast("أدخل اسم البند والمبلغ");await db.collection("budget").doc(uid()).set({name,amount})});
+  const ap=$("#addProd");if(ap)ap.onclick=()=>save(async()=>{const name=$("#pName").value.trim(),price=+$("#pPrice").value;if(!name||!(price>=0))return toast("أدخل الاسم والسعر");await db.collection("products").doc(uid()).set({name,price,active:true,order:S.products.length+1})});
+  q("[data-pn]").forEach(i=>i.onchange=()=>save(()=>db.collection("products").doc(i.dataset.pn).update({name:i.value.trim()||"—"})));
+  q("[data-pp]").forEach(i=>i.onchange=()=>save(()=>db.collection("products").doc(i.dataset.pp).update({price:Math.max(0,+i.value||0)})));
+  q("[data-tog]").forEach(b=>b.onclick=()=>{const p=S.products.find(x=>x.id===b.dataset.tog);save(()=>db.collection("products").doc(p.id).update({active:p.active===false}))});
+}
+boot();
+</script>
+</body>
+</html>
